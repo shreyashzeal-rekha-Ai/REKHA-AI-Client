@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RekhaAIClient — Alerts &amp; Zone Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>RekhaAIClient</h1>
+        <p class="subtitle">Tenant Alerts Viewer &amp; Server-Proxied Zone Studio</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="alerts" role="tab" aria-selected="true">Alerts</button>
+      <button class="tab" data-tab="zones" role="tab" aria-selected="false">Zones &amp; Features</button>
+    </nav>
+    <div id="status-badges" class="badges"></div>
+  </header>
+
+  <main class="container">
+    <section id="tab-alerts" class="panel active">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label for="alert-cam-filter">Camera</label>
+          <input id="alert-cam-filter" type="text" placeholder="All cameras (e.g. cam_a1)" />
+        </div>
+        <div class="toolbar-actions">
+          <button id="btn-refresh-alerts" class="btn">Refresh Feed</button>
+          <button id="btn-poll-s3" class="btn primary">Poll Bucket Now</button>
+        </div>
+      </div>
+
+      <div id="alerts-banner" class="banner hidden"></div>
+      <div id="alerts-grid" class="alerts-grid"></div>
+    </section>
+
+    <section id="tab-zones" class="panel">
+      <div class="banner info">
+        Standardized path: previews, zone polygons (<code>zones_json</code>), and feature toggles
+        (<code>enabled_features</code>) always flow through <strong>RekhaAIServer / MediaMTX</strong> —
+        never directly to <code>RekhAIEdge</code>. Routes are auto-discovered from
+        <code>/.well-known/rekha-client.json</code>, <code>/api/client/config</code>, or FastAPI
+        <code>/openapi.json</code> (with <code>.env</code> overrides always taking precedence).
+      </div>
+
+      <div id="token-warning-banner" class="banner warn hidden"></div>
+      <div class="zones-layout">
+        <aside class="sidebar">
+          <div class="card">
+            <div class="card-header">
+              <h2>Cameras</h2>
+              <div class="toolbar-actions">
+                <button id="btn-discover-routes" class="btn small">Discover Routes</button>
+                <button id="btn-reload-cameras" class="btn small">Reload</button>
+              </div>
+            </div>
+            <p id="discovery-status" class="hint"></p>
+            <div id="camera-list" class="camera-list"></div>
+          </div>
+
+          <div class="card">
+            <h2>Camera Policy</h2>
+            <div class="field-row">
+              <div class="field">
+                <label for="cam-id-input">Camera ID</label>
+                <input id="cam-id-input" type="text" placeholder="cam_a1" />
+              </div>
+              <div class="field">
+                <label for="cam-device-id-input">Device ID (optional)</label>
+                <input id="cam-device-id-input" type="text" placeholder="dev_..." />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="cam-mode-select">Mode</label>
+                <select id="cam-mode-select">
+                  <option value="relay">relay</option>
+                  <option value="motion_gate">motion_gate</option>
+                  <option value="hybrid_edge_ai">hybrid_edge_ai</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cam-fps-input">FPS Target (1–30)</label>
+                <input id="cam-fps-input" type="number" min="1" max="30" value="5" />
+              </div>
+            </div>
+            <label class="checkbox-inline">
+              <input id="cam-active-check" type="checkbox" checked />
+              Active (publish enabled)
+            </label>
+          </div>
+
+          <div class="card">
+            <h2>Enabled Features</h2>
+            <div id="features-box" class="features-grid"></div>
+            <div class="field-row add-feature-row">
+              <input id="custom-feature-input" type="text" placeholder="Custom feature tag" />
+              <button id="btn-add-feature" class="btn small">Add</button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="editor-main">
+          <div class="card">
+            <div class="card-header wrap">
+              <div class="toolbar-actions">
+                <label class="btn file-btn">
+                  Load Local Snapshot
+                  <input id="snapshot-file-input" type="file" accept="image/*" hidden />
+                </label>
+                <button id="btn-fetch-snapshot" class="btn">Fetch Server Snapshot</button>
+                <button id="btn-toggle-autosnap" class="btn">Auto Snapshot: Off</button>
+              </div>
+              <div class="toolbar-actions">
+                <input id="zone-name-input" type="text" placeholder="Zone name" class="compact" />
+                <select id="zone-type-select" class="compact">
+                  <option value="intrusion">intrusion</option>
+                  <option value="loitering">loitering</option>
+                  <option value="crowd">crowd</option>
+                  <option value="footfall">footfall</option>
+                  <option value="fire_smoke">fire_smoke</option>
+                </select>
+                <button id="btn-close-zone" class="btn primary small">Finish Polygon</button>
+                <button id="btn-undo-point" class="btn small">Undo</button>
+                <button id="btn-clear-zones" class="btn danger small">Clear All</button>
+              </div>
+            </div>
+
+            <div class="canvas-wrap">
+              <canvas id="zone-canvas" width="960" height="540"></canvas>
+            </div>
+            <p class="hint">
+              Click on the canvas to add polygon vertices. Click <strong>Finish Polygon</strong> (or double-click) to save the zone. Coordinates are normalized to <code>[0.0, 1.0]</code> so they match any stream resolution.
+            </p>
+            <div id="stream-url-row" class="stream-row hidden"></div>
+            <div id="zones-list" class="zones-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header wrap">
+              <h2>Config Payload (<code>zones_json</code> + <code>enabled_features</code>)</h2>
+              <div class="toolbar-actions">
+                <button id="btn-copy-json" class="btn small">Copy JSON</button>
+                <button id="btn-download-json" class="btn small">Download JSON</button>
+                <button id="btn-save-server" class="btn primary small">Save to Server</button>
+              </div>
+            </div>
+            <textarea id="config-json-output" rows="12" spellcheck="false"></textarea>
+            <div id="zones-feedback" class="banner hidden"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="alert-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modal-title">Alert Detail</h3>
+        <button id="btn-close-modal" class="btn small">Close</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
