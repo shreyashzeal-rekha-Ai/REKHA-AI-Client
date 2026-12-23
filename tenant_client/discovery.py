@@ -292,7 +292,9 @@ class ServerRouteDiscovery:
                 return self._cached.model_copy(deep=True)
 
             assert self.server_api_url is not None
-            headers = {"Authorization": f"Bearer {self.api_token}"} if self.api_token else {}
+            headers = {"User-Agent": "rekha-client/1.0"}
+            if self.api_token:
+                headers["Authorization"] = f"Bearer {self.api_token}"
             checked: list[str] = []
             remote = DiscoveredRoutes(source="none")
             last_error: Optional[str] = None
@@ -301,6 +303,7 @@ class ServerRouteDiscovery:
                 timeout=self.timeout_sec,
                 transport=self._transport,
                 follow_redirects=False,
+                verify=True,
             ) as client:
                 # 1. Preferred: explicit client discovery manifest (can also carry stream_url_template)
                 for path in _MANIFEST_PATHS:

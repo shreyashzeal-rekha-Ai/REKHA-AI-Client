@@ -22,6 +22,7 @@ from tenant_client.discovery import DiscoveredRoutes, ServerRouteDiscovery
 
 logger = logging.getLogger(__name__)
 
+CLIENT_USER_AGENT = "rekha-client/1.0"
 VALID_CAMERA_MODES = ("relay", "motion_gate", "hybrid_edge_ai")
 
 
@@ -65,7 +66,10 @@ class SnapshotResult:
 
 
 def _auth_headers(api_token: Optional[str]) -> dict[str, str]:
-    return {"Authorization": f"Bearer {api_token}"} if api_token else {}
+    headers = {"User-Agent": CLIENT_USER_AGENT}
+    if api_token:
+        headers["Authorization"] = f"Bearer {api_token}"
+    return headers
 
 
 def _build_same_origin_url(base_url: str, path_template: str, **params: str) -> str:
@@ -121,7 +125,12 @@ def fetch_alerts_with_presigned_urls(
     if include_urls:
         params["include_urls"] = "true"
 
-    with httpx2.Client(timeout=timeout_sec, transport=transport, follow_redirects=False) as client:
+    with httpx2.Client(
+        timeout=timeout_sec,
+        transport=transport,
+        follow_redirects=False,
+        verify=True,
+    ) as client:
         resp = client.get(url, params=params, headers=_auth_headers(api_token))
     if resp.status_code == 403:
         detail = ""
@@ -215,6 +224,7 @@ class ServerCameraClient:
             timeout=timeout_sec or self.timeout_sec,
             transport=self._transport,
             follow_redirects=False,
+            verify=True,
         )
 
     def discover_routes(self, *, force: bool = False) -> DiscoveredRoutes:

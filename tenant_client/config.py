@@ -22,6 +22,9 @@ class TenantClientSettings(BaseSettings):
     bucket_prefix: str = ""
     bucket_region: str = "us-east-1"
     s3_endpoint_url: Optional[str] = None
+    aws_access_key_id: Optional[str] = None
+    aws_secret_access_key: Optional[str] = None
+    aws_session_token: Optional[str] = None
 
     poll_interval_sec: int = Field(default=10, ge=1, le=3600)
     state_file: Path = Field(default=Path("./data/tenant_cursor.json"))
@@ -59,6 +62,9 @@ class TenantClientSettings(BaseSettings):
 
     @field_validator(
         "s3_endpoint_url",
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_session_token",
         "server_api_url",
         "server_api_token",
         "server_cameras_path",
