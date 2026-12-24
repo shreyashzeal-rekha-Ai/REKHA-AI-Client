@@ -71,12 +71,17 @@ def _token_warning(token: Optional[str]) -> Optional[str]:
     return None
 
 
-def _load_local_jsonl_alerts(settings: TenantClientSettings, limit: int = 200) -> list[dict[str, Any]]:
+def _load_local_jsonl_alerts(
+    settings: TenantClientSettings,
+    limit: int = 200,
+    cam_id: Optional[str] = None,
+) -> list[dict[str, Any]]:
     path = settings.sink_jsonl_path
     if not path.exists():
         return []
     records: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    for line in reversed(lines):
         line = line.strip()
         if not line:
             continue
@@ -84,10 +89,14 @@ def _load_local_jsonl_alerts(settings: TenantClientSettings, limit: int = 200) -
             item = json.loads(line)
         except ValueError:
             continue
-        if isinstance(item, dict):
-            records.append(_attach_media_urls(settings, item))
-    records.reverse()
-    return records[:limit]
+        if not isinstance(item, dict):
+            continue
+        if cam_id and str((item.get("alert") or item).get("cam_id") or "") != cam_id:
+            continue
+        records.append(_attach_media_urls(settings, item))
+        if len(records) >= limit:
+            break
+    return records
 
 
 def _attach_media_urls(settings: TenantClientSettings, record: dict[str, Any]) -> dict[str, Any]:
@@ -238,20 +247,21 @@ def create_app(
                     item if "alert" in item else {"alert": item, "media_urls": {}}
                     for item in raw_alerts
                     if isinstance(item, dict)
-                ][:limit]
+                ]
+                if cam_id:
+                    alerts = [
+                        rec
+                        for rec in alerts
+                        if str((rec.get("alert") or rec).get("cam_id") or "") == cam_id
+                    ]
+                alerts = alerts[:limit]
             except WriteOnlyTenantError as exc:
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
             except httpx2.HTTPError as exc:
                 raise HTTPException(status_code=502, detail=f"Server alert fetch failed: {exc}") from exc
         else:
-            alerts = _load_local_jsonl_alerts(settings, limit=limit)
+            alerts = _load_local_jsonl_alerts(settings, limit=limit, cam_id=cam_id)
 
-        if cam_id:
-            alerts = [
-                rec
-                for rec in alerts
-                if str((rec.get("alert") or rec).get("cam_id") or "") == cam_id
-            ]
         return {"source": used_source, "count": len(alerts), "alerts": alerts}
 
     @app.post("/api/ui/alerts/poll")

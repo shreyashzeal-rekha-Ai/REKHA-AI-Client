@@ -351,6 +351,21 @@ function renderFeatures() {
     label.appendChild(el("span", "", feat));
     box.appendChild(label);
   });
+
+  const zoneSelect = document.getElementById("zone-type-select");
+  if (zoneSelect) {
+    const previous = zoneSelect.value || "intrusion";
+    const options = state.allFeatures.length
+      ? state.allFeatures
+      : ["intrusion", "loitering", "crowd", "footfall", "fire_smoke"];
+    zoneSelect.replaceChildren();
+    options.forEach((feat) => {
+      const opt = el("option", "", feat);
+      opt.value = feat;
+      zoneSelect.appendChild(opt);
+    });
+    zoneSelect.value = options.includes(previous) ? previous : options[0];
+  }
 }
 
 function renderZonesList() {
@@ -554,10 +569,17 @@ async function toggleAutoSnapshot() {
   }
   const result = await fetchServerSnapshot();
   if (result === "fatal") return;
+  let inFlight = false;
   document.getElementById("btn-toggle-autosnap").textContent = "Auto Snapshot: On (2s)";
   state.autoSnapTimer = setInterval(async () => {
-    const res = await fetchServerSnapshot();
-    if (res === "fatal") stopAutoSnapshot();
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const res = await fetchServerSnapshot();
+      if (res === "fatal") stopAutoSnapshot();
+    } finally {
+      inFlight = false;
+    }
   }, 2000);
 }
 
@@ -650,6 +672,7 @@ function wireEvents() {
 
   const canvas = document.getElementById("zone-canvas");
   canvas.addEventListener("click", (ev) => {
+    if (ev.detail > 1) return;
     const rect = canvas.getBoundingClientRect();
     const x = (ev.clientX - rect.left) / rect.width;
     const y = (ev.clientY - rect.top) / rect.height;

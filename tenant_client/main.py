@@ -80,20 +80,46 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not settings.server_api_url:
             logger.error("SERVER_API_URL is required when USE_SERVER_API_SHORTCUT=true")
             return 1
-        alerts = fetch_alerts_with_presigned_urls(
-            server_api_url=settings.server_api_url,
-            tenant_id=settings.expected_tenant_id,
-            api_token=settings.server_api_token,
-        )
-        for item in alerts:
-            emit_alert(
-                item,
-                sink_mode=settings.sink_mode,
-                jsonl_path=settings.sink_jsonl_path,
-                webhook_url=settings.webhook_url,
-                webhook_secret=settings.webhook_secret,
-            )
-        return 0
+        cursor = CursorState(settings.state_file)
+        cursor.load()
+        while True:
+            try:
+                alerts = fetch_alerts_with_presigned_urls(
+                    server_api_url=settings.server_api_url,
+                    tenant_id=settings.expected_tenant_id,
+                    api_token=settings.server_api_token,
+                )
+                emitted = 0
+                for item in alerts:
+                    alert_obj = item.get("alert") if isinstance(item, dict) else None
+                    alert_id = (
+                        (alert_obj or item).get("alert_id")
+                        if isinstance(item, dict)
+                        else None
+                    )
+                    dedup_key = f"api:{alert_id}" if alert_id else None
+                    if dedup_key and cursor.is_processed(dedup_key):
+                        continue
+                    emit_alert(
+                        item,
+                        sink_mode=settings.sink_mode,
+                        jsonl_path=settings.sink_jsonl_path,
+                        webhook_url=settings.webhook_url,
+                        webhook_secret=settings.webhook_secret,
+                    )
+                    if dedup_key:
+                        cursor.mark_processed(dedup_key)
+                        cursor.save()
+                    emitted += 1
+                if emitted:
+                    logger.info("Processed %d new alert(s) via server API", emitted)
+            except Exception as exc:
+                logger.exception("Server API alert fetch failed: %s", exc)
+                if args.once:
+                    return 1
+            if args.once:
+                return 0
+            time.sleep(settings.poll_interval_sec)
 
     if not settings.bucket_name:
         logger.error("BUCKET_NAME is required for S3/MinIO/GCS alert consumption")
